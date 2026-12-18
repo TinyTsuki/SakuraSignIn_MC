@@ -1,31 +1,25 @@
 package xin.vanilla.sakura.network.packet;
 
 import lombok.Getter;
-import net.minecraft.server.level.ServerPlayer;
-import xin.vanilla.banira.api.BaniraNetwork;
 import xin.vanilla.banira.common.api.INetworkPacket;
 import xin.vanilla.banira.common.network.BaniraNetworkContext;
 import xin.vanilla.banira.common.network.BaniraPacketBuffer;
 import xin.vanilla.banira.common.network.SplitPacket;
-import xin.vanilla.sakura.config.CommonConfig;
-import xin.vanilla.sakura.config.reward.RewardConfig;
-import xin.vanilla.sakura.config.reward.RewardConfigManager;
 import xin.vanilla.sakura.data.calendar.CalendarDescriptor;
-import xin.vanilla.sakura.data.calendar.SakuraCalendars;
-import xin.vanilla.sakura.data.personaldate.*;
-import xin.vanilla.sakura.enums.ERewardRule;
+import xin.vanilla.sakura.data.personaldate.PersonalDateDeliveryMode;
+import xin.vanilla.sakura.data.personaldate.PersonalDatePreset;
+import xin.vanilla.sakura.data.personaldate.PersonalDatePresets;
+import xin.vanilla.sakura.data.personaldate.PersonalDateRecurrence;
 import xin.vanilla.sakura.network.SakuraClientPacketHandlers;
-import xin.vanilla.sakura.network.SakuraNetwork;
-import xin.vanilla.sakura.reward.RewardAddPermissionChecker;
 import xin.vanilla.sakura.reward.RewardJsonCodec;
 import xin.vanilla.sakura.reward.RewardList;
-import xin.vanilla.sakura.reward.RewardRuleAddPermissionChecker;
-import xin.vanilla.sakura.util.SakuraUtils;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
- * 个性化日期预设使用独立分包同步，并由服务端权威校验客户端修改。
+ * 分片下发个人日期预设和可用日历。
  */
 @Getter
 public final class PersonalDatePresetSyncPacket extends SplitPacket implements INetworkPacket,
@@ -120,56 +114,7 @@ public final class PersonalDatePresetSyncPacket extends SplitPacket implements I
     }
 
     public static void handle(PersonalDatePresetSyncPacket packet, BaniraNetworkContext ctx) {
-        if (ctx.isClientSide()) {
-            ctx.enqueueWork(() -> SakuraClientPacketHandlers.handle(packet));
-        } else {
-            ctx.enqueueWork(() -> applyServerUpdate(packet, ctx));
-        }
-        ctx.markHandled();
-    }
-
-    private static void applyServerUpdate(PersonalDatePresetSyncPacket packet,
-                                          BaniraNetworkContext context) {
-        ServerPlayer sender = context.senderAs(ServerPlayer.class);
-        if (sender == null || !SakuraUtils.hasNativePermission(sender.permissions(),
-                CommonConfig.get().permission().permissionEditReward())
-                || !SakuraUtils.hasNativePermission(sender.permissions(), SakuraUtils.getRewardPermissionLevel(
-                ERewardRule.PERSONAL_DATE_REWARD))) {
-            if (sender != null) {
-                BaniraNetwork.sendToPlayer(new RewardOptionDataReceivedNotice(false), sender);
-            }
-            return;
-        }
-        try {
-            if (packet.presets.size() > MAX_PRESETS_PER_PART) {
-                throw new IllegalArgumentException("Too many personal date presets");
-            }
-            Set<String> presetIds = new HashSet<>();
-            if (packet.presets.stream().anyMatch(preset ->
-                    !PersonalDatePresetValidator.validate(preset).isEmpty()
-                            || !presetIds.add(preset.getId())
-                            || preset.getCalendarIds().stream().anyMatch(id ->
-                            !SakuraCalendars.get().find(id).isPresent()))) {
-                throw new IllegalArgumentException("Invalid personal date preset update");
-            }
-            RewardConfig authoritative = RewardConfigManager.getRewardConfig();
-            RewardConfig candidate = RewardConfigManager.deserializeRewardOption(
-                    RewardConfigManager.serializeRewardOption(authoritative));
-            candidate.setPersonalDatePresets(PersonalDatePresets.copy(packet.presets));
-            if (!RewardRuleAddPermissionChecker.canApply(sender, authoritative, candidate)
-                    || !RewardAddPermissionChecker.canApply(sender, authoritative, candidate)) {
-                throw new IllegalArgumentException("Personal date reward permission denied");
-            }
-            RewardConfigManager.backupRewardOption(false);
-            authoritative.setPersonalDatePresets(PersonalDatePresets.copy(packet.presets));
-            RewardConfigManager.saveRewardOption();
-            for (ServerPlayer player : sender.level().getServer().getPlayerList().getPlayers()) {
-                SakuraNetwork.sendSplitToPlayer(SakuraNetwork.personalDatePacket(player), player);
-            }
-            BaniraNetwork.sendToPlayer(new RewardOptionDataReceivedNotice(true), sender);
-        } catch (RuntimeException failure) {
-            BaniraNetwork.sendToPlayer(new RewardOptionDataReceivedNotice(false), sender);
-        }
+        SakuraClientPacketHandlers.handleDownload(packet, ctx, SakuraClientPacketHandlers::handle);
     }
 
     @Override
