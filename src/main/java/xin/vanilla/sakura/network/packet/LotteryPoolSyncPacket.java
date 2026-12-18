@@ -14,7 +14,6 @@ import xin.vanilla.sakura.config.reward.RewardConfigManager;
 import xin.vanilla.sakura.data.lottery.LotteryPool;
 import xin.vanilla.sakura.data.lottery.LotteryPools;
 import xin.vanilla.sakura.data.lottery.LotteryProtocolLimits;
-import xin.vanilla.sakura.enums.ERewardRule;
 import xin.vanilla.sakura.network.SakuraClientPacketHandlers;
 import xin.vanilla.sakura.network.SakuraNetwork;
 import xin.vanilla.sakura.network.lottery.LotteryPoolReceiver;
@@ -172,14 +171,12 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
     }
 
     public static void handle(LotteryPoolSyncPacket packet, BaniraNetworkContext context) {
-        if (context.isClientSide()) {
-            if (packet.configurationUpload) {
-                context.markHandled();
-                return;
-            }
+        if (context.isClientSide() && !packet.configurationUpload) {
             Object origin = context.connectionKey();
             if (origin != null) context.enqueueWork(() -> SakuraClientPacketHandlers.handle(packet, origin));
-        } else if (context.isServerSide()) context.enqueueWork(() -> applyServerUpdate(packet, context));
+        } else if (context.isServerSide() && packet.configurationUpload) {
+            context.enqueueWork(() -> applyServerUpdate(packet, context));
+        }
         context.markHandled();
     }
 
@@ -187,7 +184,6 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
         ServerPlayerEntity sender = context.senderAs(ServerPlayerEntity.class);
         if (sender == null || sender.server.getPlayerList().getPlayer(sender.getUUID()) != sender) return;
         if (!sender.hasPermissions(CommonConfig.get().permission().permissionEditReward())
-                || !packet.configurationUpload && !sender.hasPermissions(SakuraUtils.getRewardPermissionLevel(ERewardRule.LOTTERY_REWARD))
                 || packet.generation != RewardConfigManager.getLotteryGeneration()) {
             SERVER.remove(sender.connection);
             BaniraNetwork.sendToPlayer(new RewardOptionDataReceivedNotice(false), sender);
@@ -197,25 +193,16 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
             LotteryPoolSyncPacket complete = SERVER.accept(sender.connection, packet);
             if (complete == null) return;
             RewardConfig authoritative = RewardConfigManager.getRewardConfig();
-            RewardConfig candidate;
-            if (complete.configurationUpload) {
-                candidate = RewardConfigManager.mergeUpload(complete.getConfiguration(), authoritative,
-                        rule -> sender.hasPermissions(SakuraUtils.getRewardPermissionLevel(rule)));
-            } else {
-                candidate = RewardConfigManager.deserializeRewardOption(RewardConfigManager.serializeRewardOption(authoritative));
-                candidate.setLotteryPools(complete.getPools());
-            }
+            RewardConfig candidate = RewardConfigManager.mergeUpload(complete.getConfiguration(), authoritative,
+                    rule -> sender.hasPermissions(SakuraUtils.getRewardPermissionLevel(rule)));
             if (!RewardRuleAddPermissionChecker.canApply(sender, authoritative, candidate)
                     || !RewardAddPermissionChecker.canApply(sender, authoritative, candidate))
                 throw new IllegalArgumentException("Lottery reward permission denied");
             encodeSnapshot(candidate.getLotteryPools());
-            if (complete.configurationUpload) RewardConfigManager.replaceRewardConfig(candidate, complete.generation);
-            else RewardConfigManager.replaceLotteryPools(candidate.getLotteryPools(), complete.generation);
+            RewardConfigManager.replaceRewardConfig(candidate, complete.generation);
             for (ServerPlayerEntity player : sender.server.getPlayerList().getPlayers()) {
-                if (complete.configurationUpload) {
-                    SakuraNetwork.sendSplitToPlayer(RewardConfigManager.toSyncPacket(player), player);
-                    SakuraNetwork.sendSplitToPlayer(SakuraNetwork.personalDatePacket(player), player);
-                }
+                SakuraNetwork.sendSplitToPlayer(RewardConfigManager.toSyncPacket(player), player);
+                SakuraNetwork.sendSplitToPlayer(SakuraNetwork.personalDatePacket(player), player);
                 SakuraNetwork.sendSplitToPlayer(SakuraNetwork.lotteryPoolPacket(player), player);
             }
             BaniraNetwork.sendToPlayer(new RewardOptionDataReceivedNotice(true), sender);

@@ -227,47 +227,9 @@ public class RewardConfigManager {
         }
     }
 
-    public static void replaceLotteryPools(List<LotteryPool> pools) throws IOException {
-        if (clientScope.getAsBoolean()) throw new IOException("Authoritative lottery update requires server scope");
-        replaceLotteryPools(pools, repository());
-    }
-
-    public static void replaceLotteryPools(List<LotteryPool> pools, long generation) throws IOException {
-        if (clientScope.getAsBoolean()) throw new IOException("Authoritative lottery update requires server scope");
-        replaceLotteryPools(pools, generation, repository());
-    }
-
-    static synchronized void replaceLotteryPools(List<LotteryPool> pools, long generation,
-                                                 RewardConfigRepository repository) throws IOException {
-        if (generation != lotteryGeneration) throw new IOException("Stale lottery configuration revision");
-        replaceLotteryPools(pools, repository);
-    }
-
-    static synchronized void replaceLotteryPools(List<LotteryPool> pools,
-                                                 RewardConfigRepository repository) throws IOException {
-        replaceLotteryPools(pools, candidate -> {
-            repository.backupCurrent("lottery-update");
-            repository.save(candidate);
-        });
-    }
-
     @FunctionalInterface
     interface RewardConfigPersistence {
         void save(RewardConfig candidate) throws IOException;
-    }
-
-    static synchronized void replaceLotteryPools(List<LotteryPool> pools,
-                                                 RewardConfigPersistence persistence) throws IOException {
-        if (clientScope.getAsBoolean()) throw new IOException("Authoritative lottery update requires server scope");
-        RewardConfig candidate = REWARD_CONFIG_CODEC.decode(REWARD_CONFIG_CODEC.encode(getRewardConfig()));
-        candidate.setLotteryPools(pools);
-        candidate = REWARD_CONFIG_CODEC.decode(REWARD_CONFIG_CODEC.encode(candidate));
-        candidate.refreshContinuousRewardsRelation();
-        candidate.refreshCycleRewardsRelation();
-        persistence.save(candidate);
-        rewardConfig = candidate;
-        lotteryGeneration++;
-        rewardOptionDataChanged = true;
     }
 
     static synchronized void persistRewardOption(RewardConfigPersistence persistence) throws IOException {

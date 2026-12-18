@@ -1,32 +1,23 @@
 package xin.vanilla.sakura.network.packet;
 
 import lombok.Getter;
-import net.minecraft.entity.player.ServerPlayerEntity;
-import xin.vanilla.banira.api.BaniraNetwork;
 import xin.vanilla.banira.common.api.INetworkPacket;
 import xin.vanilla.banira.common.network.BaniraNetworkContext;
 import xin.vanilla.banira.common.network.BaniraPacketBuffer;
 import xin.vanilla.banira.common.network.SplitPacket;
-import xin.vanilla.sakura.config.CommonConfig;
-import xin.vanilla.sakura.config.reward.RewardConfigManager;
-import xin.vanilla.sakura.data.lottery.LotteryPools;
-import xin.vanilla.sakura.data.personaldate.PersonalDatePresets;
 import xin.vanilla.sakura.enums.ERewardRule;
 import xin.vanilla.sakura.network.SakuraClientPacketHandlers;
-import xin.vanilla.sakura.network.SakuraNetwork;
 import xin.vanilla.sakura.network.data.RewardOptionSyncData;
 import xin.vanilla.sakura.network.data.RewardOptionSyncKind;
 import xin.vanilla.sakura.reward.Reward;
-import xin.vanilla.sakura.reward.RewardAddPermissionChecker;
 import xin.vanilla.sakura.reward.RewardJsonCodec;
-import xin.vanilla.sakura.reward.RewardRuleAddPermissionChecker;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 /**
- * 有序奖励配置分包；组顺序和重复概率组均保持不变。
+ * 下发有序奖励配置，保留组顺序和重复概率组。
  */
 @Getter
 public class RewardOptionSyncPacket extends SplitPacket implements INetworkPacket,
@@ -69,53 +60,7 @@ public class RewardOptionSyncPacket extends SplitPacket implements INetworkPacke
     }
 
     public static void handle(RewardOptionSyncPacket packet, BaniraNetworkContext ctx) {
-        ctx.enqueueWork(() -> {
-            if (ctx.isClientSide()) {
-                SakuraClientPacketHandlers.handle(packet);
-                return;
-            }
-            ServerPlayerEntity sender = ctx.senderAs(ServerPlayerEntity.class);
-            if (sender == null) {
-                return;
-            }
-            try {
-                if (!sender.hasPermissions(CommonConfig.get().permission().permissionEditReward())) {
-                    BaniraNetwork.sendToPlayer(new RewardOptionDataReceivedNotice(false), sender);
-                    return;
-                }
-                xin.vanilla.sakura.config.reward.RewardConfig candidate =
-                        RewardConfigManager.fromSyncPacketList(Collections.singletonList(packet));
-                candidate.setPersonalDatePresets(PersonalDatePresets.copy(
-                        RewardConfigManager.getRewardConfig().getPersonalDatePresets()));
-                candidate.setLotteryPools(LotteryPools.copy(
-                        RewardConfigManager.getRewardConfig().getLotteryPools()));
-                if (!RewardAddPermissionChecker.canApply(sender,
-                        RewardConfigManager.getRewardConfig(), candidate)) {
-                    BaniraNetwork.sendToPlayer(new RewardOptionDataReceivedNotice(false), sender);
-                    return;
-                }
-                if (!RewardRuleAddPermissionChecker.canApply(sender,
-                        RewardConfigManager.getRewardConfig(), candidate)) {
-                    BaniraNetwork.sendToPlayer(new RewardOptionDataReceivedNotice(false), sender);
-                    return;
-                }
-                RewardConfigManager.backupRewardOption(false);
-                RewardConfigManager.setRewardConfig(candidate);
-                RewardConfigManager.saveRewardOption();
-                for (ServerPlayerEntity player : sender.server.getPlayerList().getPlayers()) {
-                    if (!player.getUUID().equals(sender.getUUID())) {
-                        SakuraNetwork.sendSplitToPlayer(
-                                RewardConfigManager.toSyncPacket(player), player
-                        );
-                    }
-                }
-                BaniraNetwork.sendToPlayer(new RewardOptionDataReceivedNotice(true), sender);
-            } catch (RuntimeException exception) {
-                BaniraNetwork.sendToPlayer(new RewardOptionDataReceivedNotice(false), sender);
-                throw exception;
-            }
-        });
-        ctx.markHandled();
+        SakuraClientPacketHandlers.handleDownload(packet, ctx, SakuraClientPacketHandlers::handle);
     }
 
     @Override
