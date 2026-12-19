@@ -5,6 +5,7 @@ import net.minecraft.client.player.LocalPlayer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import xin.vanilla.banira.common.data.Component;
+import xin.vanilla.banira.common.network.SplitReceiver;
 import xin.vanilla.sakura.SakuraComponent;
 import xin.vanilla.sakura.api.SakuraPlayerData;
 import xin.vanilla.sakura.client.SakuraClientState;
@@ -28,12 +29,7 @@ import java.util.Optional;
 public class ClientProxy {
     public static final Logger LOGGER = LogManager.getLogger();
     private static final MonthDataTransfer.Receiver MONTHS = new MonthDataTransfer.Receiver(System::nanoTime);
-    private static final xin.vanilla.sakura.network.lottery.LotteryPoolReceiver LOTTERY =
-            new xin.vanilla.sakura.network.lottery.LotteryPoolReceiver(System::nanoTime);
-
-    public static void expireLotteryTransfers() {
-        LOTTERY.expire();
-    }
+    private static final SplitReceiver<LotteryPoolSyncPacket> LOTTERY = new SplitReceiver<>(LotteryPoolSyncPacket.class, true);
 
     public static void clearLotteryTransfers() {
         LOTTERY.clear();
@@ -161,7 +157,7 @@ public class ClientProxy {
             return;
         LotteryPoolSyncPacket complete;
         try {
-            complete = LOTTERY.accept(origin, packet);
+            complete = packet.receive(LOTTERY, origin);
         } catch (IllegalArgumentException failure) {
             LOTTERY.remove(origin);
             LOGGER.warn("Rejected lottery snapshot", failure);
