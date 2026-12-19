@@ -73,7 +73,6 @@ public final class SakuraClientBootstrap {
         BaniraClientEvents.Client.onClientTick(event -> {
             SakuraNetworkSmokeClientRunner.tick();
             ClientProxy.expireMonthTransfers();
-            ClientProxy.expireLotteryTransfers();
             if (REWARD_TYPES_FROZEN.compareAndSet(false, true)) {
                 SakuraRewardClient.freeze();
             }
