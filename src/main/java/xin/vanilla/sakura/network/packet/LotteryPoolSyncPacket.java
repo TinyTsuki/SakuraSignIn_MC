@@ -16,7 +16,7 @@ import xin.vanilla.sakura.data.lottery.LotteryPools;
 import xin.vanilla.sakura.data.lottery.LotteryProtocolLimits;
 import xin.vanilla.sakura.network.SakuraClientPacketHandlers;
 import xin.vanilla.sakura.network.SakuraNetwork;
-import xin.vanilla.sakura.network.lottery.LotteryPoolReceiver;
+import xin.vanilla.banira.common.network.SplitReceiver;
 import xin.vanilla.sakura.reward.RewardAddPermissionChecker;
 import xin.vanilla.sakura.reward.RewardRuleAddPermissionChecker;
 import xin.vanilla.sakura.util.SakuraUtils;
@@ -27,7 +27,7 @@ import java.util.*;
 public final class LotteryPoolSyncPacket extends SplitPacket implements INetworkPacket,
         SplitPacket.MergeableSplitPacket<LotteryPoolSyncPacket>,
         SplitPacket.SplittableSplitPacket<LotteryPoolSyncPacket> {
-    private static final LotteryPoolReceiver SERVER = new LotteryPoolReceiver(System::nanoTime);
+    private static final SplitReceiver<LotteryPoolSyncPacket> SERVER = new SplitReceiver<>(LotteryPoolSyncPacket.class, false);
     private final long generation;
     private final boolean configurationUpload;
     private final String fragment;
@@ -39,7 +39,6 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
         fragment = encodeSnapshot(pools);
         this.generation = generation;
         this.pools = LotteryPools.copy(pools);
-        setId(UUID.randomUUID().toString());
         setTotal(1);
         setSort(0);
     }
@@ -67,7 +66,6 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
         LotteryProtocolLimits.json(fragment, LotteryProtocolLimits.MAX_UPLOAD_BYTES);
         this.generation = generation;
         configurationUpload = true;
-        setId(UUID.randomUUID().toString());
         setTotal(1);
         setSort(0);
     }
@@ -91,6 +89,8 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
     }
 
     private static Header readHeader(BaniraPacketBuffer buffer) {
+        if (buffer.readableBytes() > LotteryProtocolLimits.MAX_FRAGMENT_BYTES + 128)
+            throw new IllegalArgumentException("Oversized lottery frame");
         String id = buffer.readUtf(36);
         int total = buffer.readInt(), sort = buffer.readInt();
         long generation = buffer.readLong();
@@ -152,7 +152,7 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
             LotteryProtocolLimits.token(getId());
             return generation >= 0 && getTotal() >= 1 && getTotal() <= (configurationUpload
                     ? LotteryProtocolLimits.MAX_UPLOAD_PARTS : LotteryProtocolLimits.MAX_PARTS)
-                    && getSort() >= 0 && getSort() < getTotal() && fragment != null
+                    && getSort() >= 0 && getSort() < getTotal() && fragment != null && !fragment.isEmpty()
                     && fragment.length() <= LotteryProtocolLimits.MAX_FRAGMENT_CHARS
                     && LotteryProtocolLimits.bytes(fragment) <= LotteryProtocolLimits.MAX_FRAGMENT_BYTES;
         } catch (IllegalArgumentException failure) {
@@ -190,7 +190,7 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
             return;
         }
         try {
-            LotteryPoolSyncPacket complete = SERVER.accept(sender.connection, packet);
+            LotteryPoolSyncPacket complete = packet.receive(SERVER, sender.connection);
             if (complete == null) return;
             RewardConfig authoritative = RewardConfigManager.getRewardConfig();
             RewardConfig candidate = RewardConfigManager.mergeUpload(complete.getConfiguration(), authoritative,
@@ -212,8 +212,13 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
         }
     }
 
+    public LotteryPoolSyncPacket receive(SplitReceiver<LotteryPoolSyncPacket> receiver, Object connection) {
+        if (!hasValidHeader()) return null;
+        return receiver.acceptLatest(connection, this, generation, LotteryProtocolLimits.bytes(fragment), maximumBytes());
+    }
+
     public static void expireServerTransfers() {
-        SERVER.expire();
+        SplitReceiver.expire();
     }
 
     public static void clearServerTransfers() {
@@ -247,12 +252,12 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
         if (packets == null || packets.isEmpty() || packets.size() > LotteryProtocolLimits.MAX_UPLOAD_PARTS)
             throw new IllegalArgumentException("Invalid lottery assembly");
         LotteryPoolSyncPacket first = packets.get(0);
-        Map<Integer, LotteryPoolSyncPacket> sorted = new TreeMap<>();
+        int index = 0;
         int bytes = 0;
         for (LotteryPoolSyncPacket part : packets) {
             if (!part.hasValidHeader() || !first.getId().equals(part.getId()) || first.generation != part.generation
                     || first.configurationUpload != part.configurationUpload
-                    || part.getTotal() != packets.size() || sorted.put(part.getSort(), part) != null)
+                    || part.getTotal() != packets.size() || part.getSort() != index++)
                 throw new IllegalArgumentException("Mixed lottery assembly");
             int size = LotteryProtocolLimits.bytes(part.fragment);
             if (bytes > first.maximumBytes() - size)
@@ -260,7 +265,7 @@ public final class LotteryPoolSyncPacket extends SplitPacket implements INetwork
             bytes += size;
         }
         StringBuilder document = new StringBuilder();
-        sorted.values().forEach(part -> document.append(part.fragment));
+        packets.forEach(part -> document.append(part.fragment));
         LotteryPoolSyncPacket complete;
         if (first.configurationUpload) {
             LotteryProtocolLimits.json(document.toString(), LotteryProtocolLimits.MAX_UPLOAD_BYTES);
