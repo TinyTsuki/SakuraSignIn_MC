@@ -54,7 +54,7 @@ public final class SakuraNetwork {
                 ClientConfigSyncPacket::new, ClientConfigSyncPacket::handle);
         HANDLER.register(CommonConfigSnapshotPacket.class, CommonConfigSnapshotPacket::toBytes,
                 CommonConfigSnapshotPacket::new, CommonConfigSnapshotPacket::handle);
-        HANDLER.register(RewardOptionSyncPacket.class, RewardOptionSyncPacket::toBytes,
+        HANDLER.registerSplit(RewardOptionSyncPacket.class, RewardOptionSyncPacket::toBytes,
                 RewardOptionSyncPacket::new, RewardOptionSyncPacket::handle);
         HANDLER.register(SignInPacket.class, SignInPacket::toBytes,
                 SignInPacket::new, SignInPacket::handle);
@@ -68,7 +68,7 @@ public final class SakuraNetwork {
                 RewardOptionDataReceivedNotice::toBytes,
                 RewardOptionDataReceivedNotice::new,
                 RewardOptionDataReceivedNotice::handle);
-        HANDLER.register(PersonalDatePresetSyncPacket.class,
+        HANDLER.registerSplit(PersonalDatePresetSyncPacket.class,
                 PersonalDatePresetSyncPacket::toBytes,
                 PersonalDatePresetSyncPacket::new,
                 PersonalDatePresetSyncPacket::handle);

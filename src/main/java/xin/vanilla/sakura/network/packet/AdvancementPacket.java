@@ -38,7 +38,7 @@ public class AdvancementPacket extends SplitPacket implements INetworkPacket,
 
     public AdvancementPacket(BaniraPacketBuffer buf) {
         super(buf);
-        int size = buf.readVarInt();
+        int size = checkedCount(buf.readVarInt(), CHUNK_SIZE);
         this.advancements = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
             advancements.add(AdvancementData.readFromBuffer(buf));
