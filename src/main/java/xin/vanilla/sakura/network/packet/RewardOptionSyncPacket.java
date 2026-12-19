@@ -34,7 +34,7 @@ public class RewardOptionSyncPacket extends SplitPacket implements INetworkPacke
     public RewardOptionSyncPacket(BaniraPacketBuffer buf) {
         super(buf);
         this.rewardOptionData = new ArrayList<>();
-        int size = buf.readVarInt();
+        int size = checkedCount(buf.readVarInt(), CHUNK_SIZE);
         for (int i = 0; i < size; i++) {
             RewardOptionSyncKind kind = buf.readEnum(RewardOptionSyncKind.class);
             ERewardRule rule = ERewardRule.valueOf(buf.readInt());
@@ -60,7 +60,8 @@ public class RewardOptionSyncPacket extends SplitPacket implements INetworkPacke
     }
 
     public static void handle(RewardOptionSyncPacket packet, BaniraNetworkContext ctx) {
-        SakuraClientPacketHandlers.handleDownload(packet, ctx, SakuraClientPacketHandlers::handle);
+        if (ctx.isClientSide()) ctx.enqueueWork(() -> SakuraClientPacketHandlers.handle(packet));
+        ctx.markHandled();
     }
 
     @Override
