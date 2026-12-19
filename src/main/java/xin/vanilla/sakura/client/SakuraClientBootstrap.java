@@ -77,7 +77,6 @@ public final class SakuraClientBootstrap {
             }
             SakuraNetworkSmokeClientRunner.tick();
             ClientProxy.expireMonthTransfers();
-            ClientProxy.expireLotteryTransfers();
             ClientEventHandler.onClientTick(signInKey, rewardOptionKey);
         });
         BaniraClientEvents.Player.onClientLoggedOut(event -> {
