@@ -1,6 +1,7 @@
 package xin.vanilla.sakura.network.packet;
 
 import org.junit.Test;
+import xin.vanilla.banira.common.network.SplitReceiver;
 import xin.vanilla.banira.common.network.BaniraNetworkContext;
 import xin.vanilla.sakura.config.reward.RewardConfig;
 import xin.vanilla.sakura.enums.ERewardRule;
@@ -10,6 +11,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 public class RewardOptionSyncPacketTest {
     @Test
@@ -71,14 +73,15 @@ public class RewardOptionSyncPacketTest {
         List<RewardOptionSyncPacket> parts = snapshot.splitPacket();
         assertEquals(2, parts.size());
 
-        RewardOptionSyncPacket.handle(parts.get(0), server);
-        RewardOptionSyncPacket.handle(parts.get(1), client);
-        assertEquals(0, client.queued);
-        RewardOptionSyncPacket.handle(parts.get(0), client);
+        SplitReceiver<RewardOptionSyncPacket> receiver = new SplitReceiver<>(RewardOptionSyncPacket.class, true);
+        assertNull(receiver.accept(server, parts.get(0)));
+        assertNull(receiver.accept(client, parts.get(1)));
+        RewardOptionSyncPacket complete = receiver.accept(client, parts.get(0));
+        assertEquals(1025, complete.getRewardOptionData().size());
+        RewardOptionSyncPacket.handle(complete, client);
         assertEquals(1, client.queued);
-        assertEquals(2, client.handled);
+        assertEquals(1, client.handled);
         assertEquals(0, server.queued);
-        assertEquals(1, server.handled);
     }
 
     private static final class Context implements BaniraNetworkContext {
