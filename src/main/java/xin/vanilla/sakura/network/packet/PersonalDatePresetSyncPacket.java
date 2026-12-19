@@ -45,17 +45,10 @@ public final class PersonalDatePresetSyncPacket extends SplitPacket implements I
 
     public PersonalDatePresetSyncPacket(BaniraPacketBuffer buffer) {
         super(buffer);
-        int count = buffer.readVarInt();
-        if (count < 0 || count > MAX_PRESETS_PER_PART) {
-            throw new IllegalArgumentException("Invalid personal date preset count: " + count);
-        }
+        int count = checkedCount(buffer.readVarInt(), MAX_PRESETS_PER_PART);
         presets = new ArrayList<>();
         calendars = new ArrayList<>();
-        int calendarDescriptorCount = buffer.readVarInt();
-        if (calendarDescriptorCount < 0 || calendarDescriptorCount > 128) {
-            throw new IllegalArgumentException("Invalid calendar descriptor count: "
-                    + calendarDescriptorCount);
-        }
+        int calendarDescriptorCount = checkedCount(buffer.readVarInt(), 128);
         for (int index = 0; index < calendarDescriptorCount; index++) {
             calendars.add(new CalendarDescriptor(buffer.readUtf(), buffer.readUtf()));
         }
@@ -63,8 +56,8 @@ public final class PersonalDatePresetSyncPacket extends SplitPacket implements I
             String id = buffer.readUtf();
             String displayName = buffer.readUtf();
             PersonalDateRecurrence recurrence = buffer.readEnum(PersonalDateRecurrence.class);
-            int calendarCount = buffer.readVarInt();
-            if (calendarCount < 1 || calendarCount > 32) {
+            int calendarCount = checkedCount(buffer.readVarInt(), 32);
+            if (calendarCount < 1) {
                 throw new IllegalArgumentException("Invalid personal date calendar count: " + calendarCount);
             }
             List<String> calendarIds = new ArrayList<>();
@@ -75,10 +68,7 @@ public final class PersonalDatePresetSyncPacket extends SplitPacket implements I
             PersonalDateDeliveryMode delivery = buffer.readEnum(PersonalDateDeliveryMode.class);
             int before = buffer.readVarInt();
             int after = buffer.readVarInt();
-            int rewardCount = buffer.readVarInt();
-            if (rewardCount < 0 || rewardCount > MAX_REWARDS_PER_PRESET) {
-                throw new IllegalArgumentException("Invalid personal date reward count: " + rewardCount);
-            }
+            int rewardCount = checkedCount(buffer.readVarInt(), MAX_REWARDS_PER_PRESET);
             RewardList rewards = new RewardList();
             for (int rewardIndex = 0; rewardIndex < rewardCount; rewardIndex++) {
                 rewards.add(RewardJsonCodec.decode(
@@ -114,7 +104,8 @@ public final class PersonalDatePresetSyncPacket extends SplitPacket implements I
     }
 
     public static void handle(PersonalDatePresetSyncPacket packet, BaniraNetworkContext ctx) {
-        SakuraClientPacketHandlers.handleDownload(packet, ctx, SakuraClientPacketHandlers::handle);
+        if (ctx.isClientSide()) ctx.enqueueWork(() -> SakuraClientPacketHandlers.handle(packet));
+        ctx.markHandled();
     }
 
     @Override
