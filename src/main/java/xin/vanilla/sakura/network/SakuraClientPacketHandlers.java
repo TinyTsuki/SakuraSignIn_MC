@@ -1,7 +1,5 @@
 package xin.vanilla.sakura.network;
 
-import xin.vanilla.banira.common.network.BaniraNetworkContext;
-import xin.vanilla.banira.common.network.SplitPacket;
 import xin.vanilla.sakura.network.packet.*;
 
 import java.util.function.BiConsumer;
@@ -85,17 +83,6 @@ public final class SakuraClientPacketHandlers {
     }
 
     // 仅下行的配置分片必须先检查方向，避免服务端接收的片段进入合包缓存。
-    public static <T extends SplitPacket> void handleDownload(T part, BaniraNetworkContext context,
-                                                              Consumer<T> receiver) {
-        if (context.isClientSide()) {
-            T packet = SplitPacket.merge(SplitPacket.handle(part));
-            if (packet != null) {
-                context.enqueueWork(() -> receiver.accept(packet));
-            }
-        }
-        context.markHandled();
-    }
-
     public static void handle(RewardOptionSyncPacket packet) {
         rewardOptions.accept(packet);
     }
